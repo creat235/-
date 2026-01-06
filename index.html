@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Microtask Platform</title>
+<style>
+/* Reset */
+* { box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI', sans-serif;}
+body {background:#121212; color:#fff;}
+.page {display:none; padding:20px; max-width:600px; margin:0 auto;}
+.page.active {display:block;}
+.hidden {display:none;}
+
+/* Auth Page */
+#auth-page {text-align:center; margin-top:50px;}
+#auth-page input {display:block; width:80%; margin:10px auto; padding:10px; border-radius:8px; border:none; background:#1f1f1f; color:#fff;}
+#auth-page input::placeholder {color:#bbb;}
+#auth-page button {padding:10px 20px; border:none; background:#00ffea; color:#121212; border-radius:8px; cursor:pointer; transition:0.3s;}
+#auth-page button:hover {box-shadow:0 0 10px #00ffea; transform:scale(1.05);}
+#auth-page span {color:#00bfff; cursor:pointer;}
+
+/* Dashboard */
+header {display:flex; justify-content:space-between; align-items:center;}
+.logout-btn {background:#ff3864; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; transition:0.3s;}
+.logout-btn:hover {box-shadow:0 0 10px #ff3864; transform:scale(1.05);}
+.balance-section, .tasks-section, .cashout-section, .history-section {margin-top:20px; padding:15px; border-radius:10px; background:#1f1f1f; box-shadow:0 0 10px #00ffea33;}
+button {cursor:pointer; transition:0.3s;}
+button:hover {box-shadow:0 0 10px #00ffea; transform:scale(1.05);}
+ul {list-style:none;}
+.task-item {display:flex; justify-content:space-between; align-items:center; margin:8px 0; padding:8px; border-radius:6px; background:#292929; box-shadow:0 0 5px #00ffea22;}
+.task-item.completed {background:#00ffea22; color:#0f0;}
+.task-item button {padding:4px 10px; border:none; border-radius:6px; background:#00ffea; color:#121212;}
+.task-item button:disabled {background:#555; color:#999; cursor:not-allowed;}
+
+/* Cashout form */
+#cashout-form input, #cashout-form select {width:calc(50% - 10px); margin:5px 5px 5px 0; padding:8px; border-radius:6px; border:none; background:#292929; color:#fff;}
+#cashout-form button {width:100%; background:#00ffea; color:#121212; padding:10px; margin-top:10px; border:none; border-radius:6px;}
+
+/* History */
+.history-section ul {max-height:150px; overflow-y:auto;}
+.history-section li {padding:4px 0; border-bottom:1px solid #444;}
+
+/* Mobile friendly */
+@media(max-width:600px){
+  #cashout-form input, #cashout-form select {width:100%; margin:5px 0;}
+}
+</style>
+</head>
+<body>
+
+<!-- Registration/Login Page -->
+<div id="auth-page" class="page active">
+  <h2>Microtask Platform</h2>
+  <div id="auth-forms">
+    <div id="register-form">
+      <h3>Register</h3>
+      <input type="email" id="reg-email" placeholder="Email" required>
+      <input type="password" id="reg-password" placeholder="Password" required>
+      <button onclick="register()">Register</button>
+      <p>Already have an account? <span onclick="showLogin()">Login</span></p>
+    </div>
+    <div id="login-form" class="hidden">
+      <h3>Login</h3>
+      <input type="email" id="login-email" placeholder="Email" required>
+      <input type="password" id="login-password" placeholder="Password" required>
+      <button onclick="login()">Login</button>
+      <p>Don't have an account? <span onclick="showRegister()">Register</span></p>
+    </div>
+  </div>
+</div>
+
+<!-- Dashboard Page -->
+<div id="dashboard-page" class="page">
+  <header>
+    <h2>Welcome, <span id="user-email"></span></h2>
+    <button class="logout-btn" onclick="logout()">Logout</button>
+  </header>
+
+  <section class="balance-section">
+    <h3>Balance: $<span id="user-balance">0</span></h3>
+    <button onclick="claimDailyBonus()">Claim Daily Bonus ($1)</button>
+  </section>
+
+  <section class="tasks-section">
+    <h3>Available Tasks</h3>
+    <ul id="task-list"></ul>
+  </section>
+
+  <section class="cashout-section">
+    <h3>Cash Out</h3>
+    <form id="cashout-form" onsubmit="cashOut(event)">
+      <input type="text" id="cashout-phone" placeholder="Phone Number" required>
+      <input type="number" id="cashout-amount" placeholder="Amount" required>
+      <select id="cashout-method">
+        <option value="bKash">bKash</option>
+        <option value="Nogod">Nogod</option>
+      </select>
+      <button type="submit">Cash Out</button>
+    </form>
+  </section>
+
+  <section class="history-section">
+    <h3>Task History</h3>
+    <ul id="history-list"></ul>
+  </section>
+</div>
+
+<script>
+// Current user
+let currentUser = null;
+
+// Generate 100+ random tasks
+function generateTasks() {
+  let tasks = [];
+  for(let i=1;i<=120;i++){
+    let reward = (Math.random()*1 + 1).toFixed(2); // $1-$2
+    tasks.push({id:i, title:`Task #${i}`, reward:parseFloat(reward), completed:false});
+  }
+  return tasks;
+}
+
+// ------------------ Auth ------------------
+function showRegister(){document.getElementById('register-form').classList.remove('hidden');document.getElementById('login-form').classList.add('hidden');}
+function showLogin(){document.getElementById('register-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');}
+
+function register(){
+  const email=document.getElementById('reg-email').value;
+  const password=document.getElementById('reg-password').value;
+  let users=JSON.parse(localStorage.getItem('users')||'{}');
+  if(users[email]){alert("User exists!"); return;}
+  users[email]={password,balance:0,tasks:generateTasks(),history:[],lastBonus:null};
+  localStorage.setItem('users',JSON.stringify(users));
+  alert("Registered! Login now."); showLogin();
+}
+
+function login(){
+  const email=document.getElementById('login-email').value;
+  const password=document.getElementById('login-password').value;
+  let users=JSON.parse(localStorage.getItem('users')||'{}');
+  if(users[email] && users[email].password===password){currentUser=email; showDashboard();}
+  else alert("Invalid credentials!");
+}
+
+function logout(){currentUser=null; document.querySelectorAll('.page').forEach(p=>p.classList.remove('active')); document.getElementById('auth-page').classList.add('active');}
+
+// ------------------ Dashboard ------------------
+function showDashboard(){
+  document.getElementById('auth-page').classList.remove('active');
+  document.getElementById('dashboard-page').classList.add('active');
+  document.getElementById('user-email').innerText=currentUser;
+  updateBalance(); renderTasks(); renderHistory();
+}
+
+function updateBalance(){
+  const users=JSON.parse(localStorage.getItem('users'));
+  document.getElementById('user-balance').innerText=users[currentUser].balance.toFixed(2);
+}
+
+// ------------------ Tasks ------------------
+function renderTasks(){
+  const users=JSON.parse(localStorage.getItem('users'));
+  const taskList=document.getElementById('task-list');
+  taskList.innerHTML='';
+  users[currentUser].tasks.forEach(task=>{
+    const li=document.createElement('li');
+    li.classList.add('task-item');
+    if(task.completed) li.classList.add('completed');
+    li.innerHTML=`<span>${task.title} ($${task.reward})</span><button ${task.completed?'disabled':''} onclick="completeTask(${task.id})">${task.completed?'Completed':'Start Task'}</button>`;
+    taskList.appendChild(li);
+  });
+}
+
+function completeTask(taskId){
+  let users=JSON.parse(localStorage.getItem('users'));
+  const task=users[currentUser].tasks.find(t=>t.id===taskId);
+  if(!task.completed){
+    task.completed=true;
+    users[currentUser].balance+=task.reward;
+    users[currentUser].history.push(`Completed "${task.title}" +$${task.reward}`);
+    localStorage.setItem('users',JSON.stringify(users));
+    updateBalance(); renderTasks(); renderHistory();
+  }
+}
+
+// ------------------ Daily Bonus ------------------
+function claimDailyBonus(){
+  let users=JSON.parse(localStorage.getItem('users'));
+  const lastBonus=users[currentUser].lastBonus;
+  const today=new Date().toDateString();
+  if(lastBonus===today){alert("Already claimed today!"); return;}
+  users[currentUser].balance+=1;
+  users[currentUser].lastBonus=today;
+  users[currentUser].history.push("Daily bonus +$1");
+  localStorage.setItem('users',JSON.stringify(users));
+  updateBalance(); renderHistory(); alert("Daily bonus claimed!");
+}
+
+// ------------------ Cash Out ------------------
+function cashOut(e){
+  e.preventDefault();
+  let users=JSON.parse(localStorage.getItem('users'));
+  const amount=parseFloat(document.getElementById('cashout-amount').value);
+  const phone=document.getElementById('cashout-phone').value;
+  const method=document.getElementById('cashout-method').value;
+  if(amount<1){alert("Minimum $1"); return;}
+  if(amount>users[currentUser].balance){alert("Insufficient balance!"); return;}
+  users[currentUser].balance-=amount;
+  users[currentUser].history.push(`Cashed out $${amount} via ${method} to ${phone}`);
+  localStorage.setItem('users',JSON.stringify(users));
+  updateBalance(); renderHistory(); document.getElementById('cashout-form').reset();
+  alert("Cashout successful!");
+}
+
+// ------------------ History ------------------
+function renderHistory(){
+  let users=JSON.parse(localStorage.getItem('users'));
+  const historyList=document.getElementById('history-list');
+  historyList.innerHTML='';
+  users[currentUser].history.slice().reverse().forEach(item=>{
+    const li=document.createElement('li'); li.textContent=item; historyList.appendChild(li);
+  });
+}
+</script>
+
+</body>
+</html>
